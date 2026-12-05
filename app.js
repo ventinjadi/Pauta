@@ -10,10 +10,10 @@ const CH=[['ig_story','Stories','#c2577a'],['ig_feed','Feed','#8a5bb0'],['li','L
 const ST=[['ideia','Ideia'],['producao','Em produção'],['agendado','Agendado'],['publicado','Publicado']],stName=s=>ST.find(x=>x[0]===s)?.[1]||s;
 const initial=()=>({version:1,goals:{ig_story:{target:5,period:'week'},ig_feed:{target:3,period:'week'},li:{target:2,period:'week'},x:{target:5,period:'week'}},posts:[],drive:{folder:''}});
 const okId=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x),okDate=x=>x===''||/^\d{4}-\d{2}-\d{2}$/.test(x);
-const validPost=p=>p&&okId(p.id)&&typeof p.title==='string'&&typeof p.text==='string'&&Array.isArray(p.channels)&&p.channels.every(c=>CH.some(x=>x[0]===c))&&ST.some(x=>x[0]===p.status)&&okDate(p.date)&&Array.isArray(p.tags)&&p.tags.every(t=>typeof t==='string')&&typeof p.created==='string';
+const validPost=p=>p&&okId(p.id)&&typeof p.title==='string'&&typeof p.text==='string'&&Array.isArray(p.channels)&&p.channels.every(c=>CH.some(x=>x[0]===c))&&ST.some(x=>x[0]===p.status)&&okDate(p.date)&&Array.isArray(p.tags)&&p.tags.every(t=>typeof t==='string')&&typeof p.created==='string'&&(p.link===undefined||p.link===''||typeof p.link==='string'&&/^https?:\/\/\S+$/i.test(p.link)&&p.link.length<=600);
 const okGoals=G=>G&&typeof G==='object'&&CH.every(([c])=>{let g=G[c];return g&&Number.isInteger(g.target)&&g.target>=0&&g.target<=500&&['week','month'].includes(g.period)});
-const valid=s=>s?.version===1&&okGoals(s.goals)&&(s.goalHistory===undefined||Array.isArray(s.goalHistory)&&s.goalHistory.every(e=>e&&/^\d{4}-\d{2}-\d{2}$/.test(e.from)&&okGoals(e.goals)))&&Array.isArray(s.posts)&&s.posts.every(validPost)&&s.drive&&typeof s.drive.folder==='string';
-let state=initial(),user=null,revision=null,tab='home',busy=false,week=weekStart(today()),month=monthOf(today()),fStatus='',fChan='',search='',media=[],editing=null,pending=[],removed=[];
+const valid=s=>s?.version===1&&okGoals(s.goals)&&(s.goalHistory===undefined||Array.isArray(s.goalHistory)&&s.goalHistory.every(e=>e&&/^\d{4}-\d{2}-\d{2}$/.test(e.from)&&okGoals(e.goals)))&&Array.isArray(s.posts)&&s.posts.every(validPost)&&s.drive&&typeof s.drive.folder==='string'&&(s.about===undefined||typeof s.about==='string');
+let gen={list:[],source:'',busy:false,theme:'',chan:''},state=initial(),user=null,revision=null,tab='home',busy=false,week=weekStart(today()),month=monthOf(today()),fStatus='',fChan='',search='',media=[],editing=null,pending=[],removed=[];
 const status=s=>$('status').textContent=s;
 const tabs=[['home','Painel'],['ideas','Ideias'],['agenda','Agenda'],['goals','Metas'],['settings','Ajustes']];
 
@@ -74,7 +74,7 @@ async function uploadPhotos(post,files){if(!files.length)return 0;let folder=awa
 const postsOf=(c,from,to)=>state.posts.filter(p=>p.status==='publicado'&&p.date>=from&&p.date<=to&&p.channels.includes(c));
 const planned=(c,from,to)=>state.posts.filter(p=>p.status!=='publicado'&&p.date&&p.date>=from&&p.date<=to&&p.channels.includes(c));
 function range(period,ref){if(period==='week'){let a=weekStart(ref);return [a,addDays(a,6)]}let m=monthOf(ref),[y,k]=m.split('-').map(Number);return [m+'-01',m+'-'+pad(new Date(y,k,0).getDate())]}
-const late=p=>p.status!=='publicado'&&p.date&&p.date<today();
+const titleOf=p=>p.title||(p.text?p.text.split('\n')[0].slice(0,80):'')||(p.channels.length?'Post no '+chName(p.channels[0]):'Sem título'),late=p=>p.status!=='publicado'&&p.date&&p.date<today();
 const photosOf=id=>media.filter(m=>m.post_id===id);
 const hist=s=>(s.goalHistory?.length?s.goalHistory:[{from:'2000-01-01',goals:s.goals}]).slice().sort((x,y)=>x.from.localeCompare(y.from));
 const goalsAt=(s,day)=>{let h=hist(s);return (h.filter(e=>e.from<=day).pop()||h[0]).goals},goalAt=(c,day)=>goalsAt(state,day)[c];
@@ -83,10 +83,10 @@ const fmtFull=s=>parse(s).toLocaleDateString('pt-BR');
 /* ---------- Renderização ---------- */
 const chips=p=>p.channels.map(c=>`<span class="chip" style="--c:${chColor(c)}">${esc(chName(c))}</span>`).join('')+`<span class="chip st ${p.status}">${esc(stName(p.status))}</span>`+(late(p)?'<span class="chip late">Atrasado</span>':'');
 const thumbs=(id,edit)=>{let ph=photosOf(id);return ph.length?`<div class="thumbs">${ph.map(m=>`<a href="https://drive.google.com/file/d/${encodeURIComponent(m.drive_id)}/view" target="_blank" rel="noopener" title="${esc(m.name)}">${m.thumb&&m.thumb.startsWith('data:image/jpeg;base64,')?`<img src="${m.thumb}" alt="" loading="lazy">`:'🖼'}${edit?`<span class="x" data-rm="${esc(m.id)}" title="Tirar do app">×</span>`:''}</a>`).join('')}</div>`:''};
-function postRow(p){let next=ST.findIndex(s=>s[0]===p.status)+1;return `<div class="post"><div class="body"><div>${chips(p)}</div><h3>${esc(p.title||'Sem título')}</h3>${p.text?`<p>${esc(p.text)}</p>`:''}<small>${p.date?(p.status==='publicado'?'Publicado em ':'Para ')+fmtDay(p.date):'Sem data'}${p.tags.length?' · #'+p.tags.map(esc).join(' #'):''}</small>${thumbs(p.id)}</div><div class="side"><button data-edit="${p.id}">Editar</button>${next<ST.length?`<button data-next="${p.id}" class="primary">→ ${esc(ST[next][1])}</button>`:''}</div></div>`}
+function postRow(p){let next=ST.findIndex(s=>s[0]===p.status)+1;return `<div class="post"><div class="body"><div>${chips(p)}</div><h3>${esc(titleOf(p))}</h3>${p.text?`<p>${esc(p.text)}</p>`:''}<small>${p.date?(p.status==='publicado'?'Publicado em ':'Para ')+fmtDay(p.date):'Sem data'}${p.tags.length?' · #'+p.tags.map(esc).join(' #'):''}</small>${p.link?`<div style="margin-top:6px"><a href="${esc(p.link)}" target="_blank" rel="noopener" style="color:#7d3a2a;font-weight:600;font-size:13px">↗ Ver post</a></div>`:''}${thumbs(p.id)}</div><div class="side"><button data-edit="${p.id}">Editar</button>${next<ST.length?`<button data-next="${p.id}" class="primary">→ ${esc(ST[next][1])}</button>`:''}</div></div>`}
 function render(){if(!user)return;
  $('nav').innerHTML=tabs.map(([k,n])=>`<button class="${tab===k?'on':''}" data-tab="${k}">${n}</button>`).join('');$('heading').textContent=tabs.find(t=>t[0]===tab)[1];
- $('newpost').hidden=tab==='settings'||tab==='goals';
+ $('newpost').hidden=$('newdone').hidden=tab==='settings'||tab==='goals';
  $('content').innerHTML=({home,ideas,agenda,goals,settings})[tab]()}
 function home(){let [a,b]=[week,addDays(week,6)],isNow=week===weekStart(today()),tot=0,goal=0;
  let tiles=CH.map(([c,n,col])=>{let g=goalAt(c,b),[f,t]=g.period==='week'?[a,b]:range('month',a<=today()&&today()<=b?today():a),done=postsOf(c,f,t).length,plan=planned(c,f,t).length;if(g.period==='week'){tot+=done;goal+=g.target}
@@ -100,7 +100,7 @@ function home(){let [a,b]=[week,addDays(week,6)],isNow=week===weekStart(today())
  <div class="card"><h3>Próximos</h3>${up.length?up.map(postRow).join(''):'<p class="empty">Nada agendado. Que tal dar data a uma ideia?</p>'}</div>`}
 function ideas(){let q=search.trim().toLowerCase(),list=state.posts.filter(p=>(!fStatus||p.status===fStatus)&&(!fChan||p.channels.includes(fChan))&&(!q||(p.title+' '+p.text+' '+p.tags.join(' ')).toLowerCase().includes(q)));
  list.sort((x,y)=>(x.status==='publicado')-(y.status==='publicado')||(x.date||'9999').localeCompare(y.date||'9999')||String(y.created).localeCompare(String(x.created)));
- return `<div class="filters">${[['','Todas'],...ST].map(([k,n])=>`<button data-fs="${k}" class="${fStatus===k?'on':''}">${n} <small>${k?state.posts.filter(p=>p.status===k).length:state.posts.length}</small></button>`).join('')}</div>
+ return genCard()+`<div class="filters">${[['','Todas'],...ST].map(([k,n])=>`<button data-fs="${k}" class="${fStatus===k?'on':''}">${n} <small>${k?state.posts.filter(p=>p.status===k).length:state.posts.length}</small></button>`).join('')}</div>
  <div class="filters">${[['','Todas as redes'],...CH].map(([k,n])=>`<button data-fc="${k}" class="${fChan===k?'on':''}">${n}</button>`).join('')}</div>
  <input id="search" type="search" placeholder="Buscar por título, texto ou #tag" value="${esc(search)}">
  <div class="card">${list.length?list.map(postRow).join(''):'<p class="empty">Nenhum post por aqui ainda.</p>'}</div>`}
@@ -121,24 +121,26 @@ function settings(){return `<div class="card"><h3>Google Drive</h3><p class="not
  <div class="card"><div class="row"><small>${esc(user.email||'')}</small><button id="logout">Sair</button></div></div>`}
 
 /* ---------- Editor ---------- */
-function openPost(p){editing=p?structuredClone(p):{id:uid(),title:'',text:'',channels:[],status:'ideia',date:'',tags:[],created:new Date().toISOString()};pending=[];removed=[];
- $('dt').textContent=p?'Editar post':'Nova ideia';$('delete').hidden=!p;$('err').textContent='';drawFields();$('dlg').showModal();$('f_title').focus()}
+function openPost(p,preset){editing=p?structuredClone(p):{id:uid(),title:'',text:'',channels:[],status:'ideia',date:'',tags:[],link:'',created:new Date().toISOString(),...(preset||{})};if(editing.link===undefined)editing.link='';pending=[];removed=[];
+ $('dt').textContent=p?'Editar post':editing.status==='publicado'?'Registrar post feito':'Nova ideia';$('delete').hidden=!p;$('err').textContent='';drawFields();$('dlg').showModal();$('f_title').focus()}
 function drawFields(){let e=editing,keep=photosOf(e.id).filter(m=>!removed.includes(m.id));
- $('fields').innerHTML=`<label for="f_title">Título</label><input id="f_title" maxlength="200" value="${esc(e.title)}" required placeholder="Ex.: Bastidores da obra">
+ $('fields').innerHTML=`<label for="f_title">Título</label><input id="f_title" maxlength="200" value="${esc(e.title)}" placeholder="Ex.: Bastidores da obra">
  <label for="f_text">Legenda / roteiro</label><textarea id="f_text" maxlength="5000" placeholder="Texto, ganchos, chamada…">${esc(e.text)}</textarea>
  <label>Onde vai sair</label><div class="chans">${CH.map(([c,n,col])=>`<label><input type="checkbox" name="ch" value="${c}" ${e.channels.includes(c)?'checked':''}><span style="color:${col};font-weight:700">●</span> ${n}</label>`).join('')}</div>
  <div class="grid"><div><label for="f_status">Etapa</label><select id="f_status">${ST.map(([k,n])=>`<option value="${k}" ${e.status===k?'selected':''}>${n}</option>`).join('')}</select></div><div><label for="f_date">Data</label><input id="f_date" type="date" value="${esc(e.date)}"></div></div>
+ <label for="f_link">Link do post <small>(X, LinkedIn… opcional)</small></label><input id="f_link" type="url" inputmode="url" maxlength="600" value="${esc(e.link)}" placeholder="https://x.com/…">
  <label for="f_tags">Tags</label><input id="f_tags" value="${esc(e.tags.join(', '))}" placeholder="obra, bastidores">
  <label>Fotos</label>${keep.length?thumbs(e.id,true):''}
  <input id="f_files" type="file" accept="image/*" multiple><p class="note" id="f_note">${pending.length?pending.length+' foto(s) nova(s) serão enviadas ao Drive ao salvar.':'As fotos vão para a pasta Pauta no seu Drive.'}${removed.length?' '+removed.length+' foto(s) sairão do app (continuam no Drive).':''}</p>`;
  // esconde miniaturas removidas
  $('fields').querySelectorAll('[data-rm]').forEach(x=>{if(removed.includes(x.dataset.rm))x.parentElement.remove()});
  $('f_files').onchange=ev=>{let fs=[...ev.target.files].filter(f=>f.size<=50*1024*1024);if(fs.length<ev.target.files.length)$('err').textContent='Fotos acima de 50 MB foram ignoradas.';pending=fs;sync();drawFields()}}
-function sync(){let e=editing;e.title=$('f_title').value.trim();e.text=$('f_text').value.trim();e.channels=[...$('fields').querySelectorAll('input[name=ch]:checked')].map(x=>x.value);e.status=$('f_status').value;e.date=$('f_date').value;e.tags=[...new Set($('f_tags').value.split(',').map(t=>t.trim().replace(/^#/,'')).filter(Boolean))].slice(0,20)}
+function sync(){let e=editing;e.title=$('f_title').value.trim();e.text=$('f_text').value.trim();e.channels=[...$('fields').querySelectorAll('input[name=ch]:checked')].map(x=>x.value);e.status=$('f_status').value;e.date=$('f_date').value;e.link=$('f_link').value.trim();e.tags=[...new Set($('f_tags').value.split(',').map(t=>t.trim().replace(/^#/,'')).filter(Boolean))].slice(0,20)}
 $('fields').addEventListener('click',ev=>{let rm=ev.target.closest('[data-rm]');if(rm){ev.preventDefault();sync();removed.push(rm.dataset.rm);drawFields()}});
 $('cancel').onclick=()=>$('dlg').close();
 $('editor').onsubmit=async ev=>{ev.preventDefault();sync();let e=editing;$('err').textContent='';
- if(!e.title){$('err').textContent='Dê um título.';return}if(e.status==='publicado'&&!e.date)e.date=today();if(e.status==='agendado'&&!e.date){$('err').textContent='Escolha a data do agendamento.';return}
+ if(e.link&&!/^https?:\/\/\S+$/i.test(e.link)){$('err').textContent='O link precisa começar com https://';return}
+ if(!e.title&&!e.text&&!e.link&&!pending.length&&!photosOf(e.id).length){$('err').textContent='Escreva um título, um texto, um link ou escolha fotos.';return}if(e.status==='publicado'&&!e.date)e.date=today();if(e.status==='agendado'&&!e.date){$('err').textContent='Escolha a data do agendamento.';return}
  if(e.status!=='ideia'&&!e.channels.length){$('err').textContent='Marque pelo menos uma rede.';return}
  $('save').disabled=true;try{await modify(s=>{let i=s.posts.findIndex(p=>p.id===e.id);if(i>=0)s.posts[i]=e;else s.posts.unshift(e)});
   if(removed.length){let {error}=await sb.from('pauta_media').delete().in('id',removed);if(error)throw Error('Post salvo, mas as fotos não saíram do app: '+error.message);media=media.filter(m=>!removed.includes(m.id))}
@@ -148,7 +150,29 @@ $('editor').onsubmit=async ev=>{ev.preventDefault();sync();let e=editing;$('err'
 $('delete').onclick=async()=>{let e=editing;if(!confirm('Excluir "'+(e.title||'post')+'"? As fotos continuam no seu Drive.'))return;
  try{await modify(s=>{s.posts=s.posts.filter(p=>p.id!==e.id)});let ids=photosOf(e.id).map(m=>m.id);if(ids.length){await sb.from('pauta_media').delete().in('id',ids);media=media.filter(m=>!ids.includes(m.id))}$('dlg').close();render()}catch(x){$('err').textContent=x.message}};
 
+/* ---------- Gerador de ideias ---------- */
+const TPL={ig_story:[['Enquete: {t} — isso ou aquilo?','Sequência de 3 stories: contexto, enquete com duas opções e o resultado no dia seguinte.'],['Bastidores de {t}','4 stories mostrando o processo real, sem filtro. Abra com “ninguém mostra essa parte”.'],['Caixinha de perguntas sobre {t}','Abra a caixinha de manhã e responda as melhores à noite, uma por story.'],['Um dia de {t} em 5 stories','Manhã, meio, imprevisto, resultado e uma reflexão curta no final.'],['Antes e depois: {t}','Duas fotos e um story contando o que mudou no meio do caminho.'],['Teste rápido: quanto você sabe de {t}?','Quiz de 3 perguntas com a figurinha de teste e a resposta comentada.']],
+ ig_feed:[['Carrossel: 5 erros comuns em {t}','Capa com a promessa, um erro por slide com o jeito certo, último slide com pergunta para comentários.'],['Mito ou verdade sobre {t}','Carrossel com 4 afirmações; responda cada uma com uma explicação curta.'],['O que eu queria saber quando comecei com {t}','Foto sua + legenda em lista com 3 aprendizados práticos.'],['Antes e depois de {t}','Carrossel com o antes, o processo e o depois. Legenda contando a decisão mais difícil.'],['Reels: {t} em 30 segundos','Corte rápido do processo com texto na tela e um gancho nos 2 primeiros segundos.'],['Guia salvável de {t}','Carrossel em formato checklist para as pessoas salvarem e voltarem depois.']],
+ li:[['Uma lição que aprendi com {t}','Abra com a situação concreta, conte o que deu errado e feche com o aprendizado aplicável.'],['O que ninguém fala sobre {t}','Opinião em 3 parágrafos curtos, com um exemplo seu e uma pergunta no final.'],['Bastidores profissionais: {t}','Mostre como você resolve um problema do trabalho passo a passo, com uma foto do processo.'],['Um número que resume {t}','Comece com um dado ou resultado, explique o contexto e o que ele muda na prática.'],['3 perguntas que faço antes de {t}','Lista comentada, curta, útil para quem está começando.']],
+ x:[['Thread: 5 coisas sobre {t}','Primeiro post com a promessa; um ponto por post; feche com o resumo.'],['Opinião curta sobre {t}','Uma frase forte e um exemplo. Sem explicar demais.'],['Pergunta aberta sobre {t}','Pergunte algo que gere resposta: “qual foi a coisa mais difícil em…”.'],['O mais subestimado em {t}','Um post curto apontando algo que pouca gente valoriza e o porquê.'],['Antes eu achava… sobre {t}','Formato “antes eu achava X, hoje penso Y”, em 2 ou 3 linhas.']]};
+function localIdeas(theme,chans){let topics=theme?[theme]:[...new Set(state.posts.flatMap(p=>p.tags))];if(!topics.length)topics=['seu dia a dia','seu trabalho','um projeto em andamento','algo que você aprendeu este mês'];
+ let have=new Set(state.posts.map(p=>p.title.toLowerCase())),pool=[];for(let c of chans)for(let [t,d] of TPL[c])for(let tp of topics){let title=t.replace('{t}',tp);if(!have.has(title.toLowerCase()))pool.push({title,text:d,channel:c})}
+ for(let i=pool.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]]}
+ let out=[],used={};for(let x of pool){if(out.length>=6)break;if((used[x.channel]||0)>=Math.ceil(6/chans.length))continue;used[x.channel]=(used[x.channel]||0)+1;out.push(x)}return out}
+async function generate(){if(gen.busy)return;gen.busy=true;gen.theme=$('g_theme').value.trim().slice(0,300);gen.chan=$('g_chan').value;let about=$('g_about').value.trim().slice(0,600),chans=gen.chan?[gen.chan]:CH.map(c=>c[0]);render();
+ if(about!==(state.about||''))try{await modify(s=>{s.about=about})}catch{}
+ try{let {data:{session}}=await sb.auth.getSession(),r=await fetch(SB_URL+'/functions/v1/pauta-ideas',{method:'POST',headers:{'Content-Type':'application/json',apikey:SB_KEY,Authorization:'Bearer '+(session?.access_token||'')},body:JSON.stringify({theme:gen.theme,about,channels:chans,recent:state.posts.slice(0,40).map(titleOf),count:6})});
+  let j=await r.json().catch(()=>({}));if(!r.ok||!Array.isArray(j.ideas)||!j.ideas.length)throw Error(j.code||'x');gen.list=j.ideas.filter(i=>CH.some(c=>c[0]===i.channel));gen.source='ia'}
+ catch(e){gen.list=localIdeas(gen.theme,chans);gen.source='local'}
+ finally{gen.busy=false;render()}}
+function genCard(){return `<div class="card"><h3>✨ Gerar ideias</h3><div class="quick" style="margin-top:10px"><input id="g_theme" maxlength="300" placeholder="Tema (opcional): obra, noivado…" value="${esc(gen.theme)}"><select id="g_chan" aria-label="Rede"><option value="">Todas</option>${CH.map(([c,n])=>`<option value="${c}" ${gen.chan===c?'selected':''}>${n}</option>`).join('')}</select></div>
+ <details style="margin-top:8px"><summary class="muted" style="cursor:pointer">Sobre você e seu perfil (ajuda a IA)</summary><textarea id="g_about" maxlength="600" style="min-height:70px;margin-top:6px" placeholder="Ex.: arquiteta, falo de obra e reforma, tom leve e prático">${esc(state.about||'')}</textarea></details>
+ <button id="g_go" class="primary" style="width:100%;margin-top:10px" ${gen.busy?'disabled':''}>${gen.busy?'Pensando…':gen.list.length?'Gerar outras':'Gerar ideias'}</button>
+ ${gen.list.length?`<div style="margin-top:8px">${gen.list.map((g,i)=>`<div class="post"><div class="body"><span class="chip" style="--c:${chColor(g.channel)}">${esc(chName(g.channel))}</span><h3>${esc(g.title)}</h3><p style="-webkit-line-clamp:unset">${esc(g.text)}</p></div><div class="side"><button data-keep="${i}" class="primary">Guardar</button></div></div>`).join('')}</div><div class="row"><small class="muted">${gen.source==='ia'?'Sugestões da IA':'Sugestões automáticas (modelos prontos)'}</small><button id="g_all">Guardar todas</button></div>`:''}</div>`}
+async function keepIdeas(list){if(!list.length)return;try{await modify(s=>{for(let g of list.slice().reverse())s.posts.unshift({id:uid(),title:g.title.slice(0,200),text:g.text.slice(0,5000),channels:[g.channel],status:'ideia',date:'',tags:gen.theme?[gen.theme.slice(0,40)]:[],link:'',created:new Date().toISOString()})});gen.list=gen.list.filter(g=>!list.includes(g));render()}catch{}}
+
 /* ---------- Ações ---------- */
+$('newdone').onclick=()=>openPost(null,{status:'publicado',date:today()});
 $('newpost').onclick=()=>{openPost(null);if(tab==='agenda'){let d=month===monthOf(today())?today():month+'-01';editing.date=d;$('f_date').value=d}};
 $('nav').onclick=ev=>{let b=ev.target.closest('[data-tab]');if(b){tab=b.dataset.tab;render()}};
 $('content').addEventListener('click',async ev=>{let t=ev.target.closest('button,[data-fs],[data-fc]');if(!t)return;
@@ -156,6 +180,8 @@ $('content').addEventListener('click',async ev=>{let t=ev.target.closest('button
  if(t.dataset.next){let p=state.posts.find(x=>x.id===t.dataset.next),i=ST.findIndex(x=>x[0]===p.status),nx=ST[Math.min(i+1,ST.length-1)][0];
   if((nx==='agendado'&&!p.date)||(nx!=='ideia'&&!p.channels.length)){openPost(p);editing.status=nx;$('f_status').value=nx;$('err').textContent=!p.channels.length?'Marque as redes antes de avançar.':'Escolha a data do agendamento.';return}
   try{await modify(s=>{let q=s.posts.find(x=>x.id===p.id);q.status=nx;if(nx==='publicado'&&(!q.date||q.date>today()))q.date=today()})}catch{}return}
+ if(t.dataset.keep){keepIdeas([gen.list[+t.dataset.keep]]);return}
+ if(t.id==='g_go'){generate();return}if(t.id==='g_all'){keepIdeas(gen.list.slice());return}
  if(t.dataset.delgoal){let f=t.dataset.delgoal;if(!confirm('Apagar esta mudança de meta?'))return;try{await modify(s=>{s.goalHistory=hist(s).filter(e=>e.from!==f);s.goals=goalsAt(s,today())})}catch{}return}
  if('fs' in t.dataset){fStatus=t.dataset.fs;render();return}if('fc' in t.dataset){fChan=t.dataset.fc;render();return}
  ({prevw:()=>{week=addDays(week,-7);render()},nextw:()=>{week=addDays(week,7);render()},prevm:()=>{month=shiftMonth(month,-1);render()},nextm:()=>{month=shiftMonth(month,1);render()},todaym:()=>{month=monthOf(today());render()},logout,
