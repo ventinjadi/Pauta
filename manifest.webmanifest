@@ -1,0 +1,11 @@
+{
+  "id": "./",
+  "name": "Pauta — Ideias e metas de posts",
+  "short_name": "Pauta",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F5EEE4",
+  "theme_color": "#7d3a2a",
+  "icons": [{"src": "icon.svg","sizes": "any","type": "image/svg+xml","purpose": "any"}]
+}
