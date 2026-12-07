@@ -13,9 +13,9 @@ const okId=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x),okDate=x=>x==
 const validPost=p=>p&&okId(p.id)&&typeof p.title==='string'&&typeof p.text==='string'&&Array.isArray(p.channels)&&p.channels.every(c=>CH.some(x=>x[0]===c))&&ST.some(x=>x[0]===p.status)&&okDate(p.date)&&Array.isArray(p.tags)&&p.tags.every(t=>typeof t==='string')&&typeof p.created==='string'&&(p.link===undefined||p.link===''||typeof p.link==='string'&&/^https?:\/\/\S+$/i.test(p.link)&&p.link.length<=600);
 const okGoals=G=>G&&typeof G==='object'&&CH.every(([c])=>{let g=G[c];return g&&Number.isInteger(g.target)&&g.target>=0&&g.target<=500&&['week','month'].includes(g.period)});
 const valid=s=>s?.version===1&&okGoals(s.goals)&&(s.goalHistory===undefined||Array.isArray(s.goalHistory)&&s.goalHistory.every(e=>e&&/^\d{4}-\d{2}-\d{2}$/.test(e.from)&&okGoals(e.goals)))&&Array.isArray(s.posts)&&s.posts.every(validPost)&&s.drive&&typeof s.drive.folder==='string'&&(s.about===undefined||typeof s.about==='string');
-let gen={list:[],source:'',busy:false,theme:'',chan:''},state=initial(),user=null,revision=null,tab='home',busy=false,week=weekStart(today()),month=monthOf(today()),fStatus='',fChan='',search='',media=[],editing=null,pending=[],removed=[];
+let gen={list:[],source:'',busy:false,theme:'',chan:''},state=initial(),user=null,revision=null,tab='home',busy=false,week=weekStart(today()),month=monthOf(today()),fStatus='',fChan='',search='',media=[],editing=null,pending=[],removed=[],dMode='mes',dMonth=monthOf(today()),dYear=today().slice(0,4),dChan='',dShown=36;
 const status=s=>$('status').textContent=s;
-const tabs=[['home','Painel'],['ideas','Ideias'],['agenda','Agenda'],['goals','Metas'],['settings','Ajustes']];
+const tabs=[['home','Painel'],['ideas','Ideias'],['done','Feitos'],['agenda','Agenda'],['goals','Metas'],['settings','Ajustes']];
 
 /* ---------- Nuvem ---------- */
 async function load(u){user=u;revision=null;state=initial();media=[];$('login').hidden=true;$('app').hidden=true;
@@ -86,8 +86,8 @@ const thumbs=(id,edit)=>{let ph=photosOf(id);return ph.length?`<div class="thumb
 function postRow(p){let next=ST.findIndex(s=>s[0]===p.status)+1;return `<div class="post"><div class="body"><div>${chips(p)}</div><h3>${esc(titleOf(p))}</h3>${p.text&&p.title?`<p>${esc(p.text)}</p>`:''}<small>${p.date?(p.status==='publicado'?'Publicado em ':'Para ')+fmtDay(p.date):'Sem data'}${p.tags.length?' · #'+p.tags.map(esc).join(' #'):''}</small>${p.link?`<div style="margin-top:6px"><a href="${esc(p.link)}" target="_blank" rel="noopener" style="color:#7d3a2a;font-weight:600;font-size:13px">↗ Ver post</a></div>`:''}${thumbs(p.id)}</div><div class="side"><button data-edit="${p.id}">Editar</button>${next<ST.length?`<button data-next="${p.id}" class="primary">→ ${esc(ST[next][1])}</button>`:''}</div></div>`}
 function render(){if(!user)return;
  $('nav').innerHTML=tabs.map(([k,n])=>`<button class="${tab===k?'on':''}" data-tab="${k}">${n}</button>`).join('');$('heading').textContent=tabs.find(t=>t[0]===tab)[1];
- $('newpost').hidden=$('newdone').hidden=tab==='settings'||tab==='goals';
- $('content').innerHTML=({home,ideas,agenda,goals,settings})[tab]()}
+ $('newpost').hidden=$('newdone').hidden=tab==='settings'||tab==='goals';if(tab==='done')$('newpost').hidden=true;
+ $('content').innerHTML=({home,ideas,done,agenda,goals,settings})[tab]()}
 function home(){let [a,b]=[week,addDays(week,6)],isNow=week===weekStart(today()),tot=0,goal=0;
  let tiles=CH.map(([c,n,col])=>{let g=goalAt(c,b),[f,t]=g.period==='week'?[a,b]:range('month',a<=today()&&today()<=b?today():a),done=postsOf(c,f,t).length,plan=planned(c,f,t).length;if(g.period==='week'){tot+=done;goal+=g.target}
   let pct=g.target?Math.min(100,done/g.target*100):0,pp=g.target?Math.min(100-pct,plan/g.target*100):0;
@@ -119,6 +119,34 @@ function goals(){let rows=[];for(let i=7;i>=0;i--){let a=addDays(weekStart(today
 function settings(){return `<div class="card"><h3>Google Drive</h3><p class="note">As fotos originais vão para a pasta <b>Pauta</b> no seu Google Drive. O app guarda só uma miniatura e o link. Usa a mesma conexão com o Drive feita no Postal.</p><p id="drivestate" class="note">${drive.email?'Conectado como '+esc(drive.email):'Ainda não testado nesta sessão.'}</p><div class="row"><button id="drivetest">Testar conexão</button>${state.drive.folder?`<a href="https://drive.google.com/drive/folders/${encodeURIComponent(state.drive.folder)}" target="_blank" rel="noopener"><button type="button">Abrir pasta no Drive</button></a>`:''}<a href="https://ventinjadi.github.io/Postal/" target="_blank" rel="noopener"><button type="button">Abrir Postal</button></a></div></div>
  <div class="card"><h3>Backup</h3><p class="note">Exporta ideias, posts e metas em JSON. As fotos continuam no Drive.</p><div class="row"><button id="export">Exportar</button><label class="ghost" style="margin:0"><input type="file" id="import" accept="application/json" hidden><span class="chip st" style="padding:10px 14px;font-size:14px;cursor:pointer">Importar backup</span></label></div></div>
  <div class="card"><div class="row"><small>${esc(user.email||'')}</small><button id="logout">Sair</button></div></div>`}
+
+/* ---------- Feitos (no estilo do Garimpo) ---------- */
+const PASTEL={ig_story:'#f2c2db',ig_feed:'#dccdf0',li:'#bdd9f4',x:'#f7dc83'},pastel=c=>PASTEL[c]||'#cbdcaf';
+const okThumb=m=>m&&typeof m.thumb==='string'&&m.thumb.startsWith('data:image/jpeg;base64,');
+const doneList=()=>state.posts.filter(p=>p.status==='publicado'&&p.date);
+const byNew=(x,y)=>y.date.localeCompare(x.date)||String(y.created).localeCompare(String(x.created));
+const cover=p=>photosOf(p.id).find(okThumb);
+const face=(p,n=70)=>{let m=cover(p);return m?`<img src="${m.thumb}" alt="" loading="lazy">`:`<span class="ph" style="background:${pastel(p.channels[0])}">${esc([...titleOf(p)].slice(0,n).join(''))}</span>`};
+function dtile(p,big){let n=photosOf(p.id).length;return `<button type="button" class="dtile${big?' big':''}" data-view="${esc(p.id)}" title="${esc(titleOf(p))}">${face(p,big?140:70)}<span class="dots">${p.channels.map(c=>`<i style="background:${chColor(c)}"></i>`).join('')}</span>${n>1?`<span class="cnt">${n} fotos</span>`:p.link&&!n?'<span class="cnt">↗</span>':''}</button>`}
+function dfolder(c,n,l){let cov=[...l].sort((x,y)=>!!cover(y)-!!cover(x)||byNew(x,y)).slice(0,4);return `<button type="button" class="dfolder" data-dc="${c}" style="--p:${pastel(c)}"><div class="cover n${cov.length}">${cov.map(p=>`<span>${face(p,40)}</span>`).join('')}</div><div class="fname"><b>${esc(n)}</b><small>${l.length} post${l.length===1?'':'s'}${l[0]?' · último em '+fmtShort(l[0].date):''}</small></div></button>`}
+function done(){let all=doneList(),inP=dMode==='ano'?p=>p.date.startsWith(dYear):dMode==='mes'?p=>p.date.startsWith(dMonth):()=>true;
+ let a=all.filter(inP).sort(byNew),list=a.filter(p=>!dChan||p.channels.includes(dChan)),photos=a.reduce((n,p)=>n+photosOf(p.id).length,0);
+ let label=dMode==='mes'?fmtMonth(dMonth):dMode==='ano'?dYear:'Todos os posts',shown=list.slice(0,dShown);
+ let hero=`<div class="card dhero"><div class="row"><span class="eyebrow">Posts feitos</span>${dMode!=='tudo'?`<div class="weeknav"><button id="dprev" aria-label="Anterior">‹</button><button id="dnext" aria-label="Próximo">›</button></div>`:''}</div><h2>${esc(label)}</h2><p>${a.length} post${a.length===1?'':'s'} publicado${a.length===1?'':'s'} · ${photos} foto${photos===1?'':'s'}</p></div>`;
+ let seg=`<div class="seg">${[['mes','Mês'],['ano','Ano'],['tudo','Tudo']].map(([k,n])=>`<button data-dm="${k}" class="${dMode===k?'on':''}">${n}</button>`).join('')}</div>`;
+ let stats=`<div class="dstats">${CH.map(([c,n])=>`<button class="dstat${dChan===c?' on':''}" data-dc="${dChan===c?'':c}" style="--p:${pastel(c)}"><small>${n}</small><b>${a.filter(p=>p.channels.includes(c)).length}</b></button>`).join('')}</div>`;
+ let bars='';if(dMode==='ano'){let ms=Array.from({length:12},(_,i)=>dYear+'-'+pad(i+1)),cnt=ms.map(m=>list.filter(p=>p.date.startsWith(m)).length),mx=Math.max(1,...cnt),best=Math.max(...cnt);
+  bars=`<div class="months">${ms.map((m,i)=>`<button class="mbar" data-dmonth="${m}" title="${esc(fmtMonth(m))}"><b>${cnt[i]||''}</b><span class="${cnt[i]&&cnt[i]===best?'top':''}" style="height:${cnt[i]/mx*100}%"></span><small>${cap(parse(m+'-01').toLocaleDateString('pt-BR',{month:'short'}).replace('.','')).slice(0,3)}</small></button>`).join('')}</div>`}
+ let chipsRow=`<div class="dchips">${[['','Todas as redes'],...CH].map(([k,n])=>`<button data-dc="${k}" class="${dChan===k?'on':''}">${n}</button>`).join('')}</div>`;
+ let mural=list.length?`<div class="dmural">${shown.map((p,i)=>dtile(p,i%9===0&&!!cover(p))).join('')}</div>${list.length>shown.length?`<button id="dmore" style="width:100%;margin-top:12px">Mostrar mais (${list.length-shown.length})</button>`:''}`:`<p class="empty">${a.length?'Nenhum post nesta rede no período.':'Nenhum post publicado neste período. Use “＋ Post feito” para registrar.'}</p>`;
+ let folders=!dChan&&a.length?`<h3 class="dh3">Por rede</h3><div class="dfolders">${CH.map(([c,n])=>[c,n,a.filter(p=>p.channels.includes(c))]).filter(x=>x[2].length).map(x=>dfolder(...x)).join('')}</div>`:'';
+ return hero+seg+stats+bars+chipsRow+mural+folders}
+function openView(id){let p=state.posts.find(x=>x.id===id);if(!p)return;let ph=photosOf(id);
+ $('viewer').innerHTML=`<button class="vclose" id="vclose">Fechar</button>${ph.length?`<div class="vpics${ph.length>1?' multi':''}">${ph.map((m,i)=>`<a href="https://drive.google.com/file/d/${encodeURIComponent(m.drive_id)}/view" target="_blank" rel="noopener" title="Abrir no Drive">${okThumb(m)?`<img src="${m.thumb}" alt="">`:'<span class="ph">🖼</span>'}${ph.length>1?`<span>${i+1}/${ph.length}</span>`:''}</a>`).join('')}</div>`:`<div class="vph" style="background:${pastel(p.channels[0])}">${esc(titleOf(p))}</div>`}
+ <div class="vin"><div>${chips(p)}</div><h2>${esc(titleOf(p))}</h2><small>${p.date?(p.status==='publicado'?'Publicado em ':'Para ')+fmtDay(p.date):'Sem data'}${p.tags.length?' · #'+p.tags.map(esc).join(' #'):''}</small>${p.text?`<p class="vtext">${esc(p.text)}</p>`:''}
+ <div class="row section">${p.link?`<a class="btnlink" href="${esc(p.link)}" target="_blank" rel="noopener">Ver post ↗</a>`:'<span></span>'}<button id="vedit">Editar</button></div>${ph.length?'<p class="note">Toque na foto para abrir o original no Drive.</p>':''}</div>`;
+ $('viewer').dataset.id=id;$('viewer').showModal()}
+$('viewer').addEventListener('click',ev=>{let v=$('viewer');if(ev.target===v||ev.target.id==='vclose'){v.close();return}if(ev.target.id==='vedit'){v.close();openPost(state.posts.find(p=>p.id===v.dataset.id))}});
 
 /* ---------- Editor ---------- */
 function openPost(p,preset){editing=p?structuredClone(p):{id:uid(),title:'',text:'',channels:[],status:'ideia',date:'',tags:[],link:'',created:new Date().toISOString(),...(preset||{})};if(editing.link===undefined)editing.link='';pending=[];removed=[];
@@ -177,6 +205,8 @@ $('newdone').onclick=()=>openPost(null,{status:'publicado',date:today()});
 $('newpost').onclick=()=>{openPost(null);if(tab==='agenda'){let d=month===monthOf(today())?today():month+'-01';editing.date=d;$('f_date').value=d}};
 $('nav').onclick=ev=>{let b=ev.target.closest('[data-tab]');if(b){tab=b.dataset.tab;render()}};
 $('content').addEventListener('click',async ev=>{let t=ev.target.closest('button,[data-fs],[data-fc]');if(!t)return;
+ if(t.dataset.view){openView(t.dataset.view);return}
+ if('dc' in t.dataset){dChan=t.dataset.dc;dShown=36;render();return}if(t.dataset.dm){dMode=t.dataset.dm;dShown=36;render();return}if(t.dataset.dmonth){dMode='mes';dMonth=t.dataset.dmonth;render();return}
  if(t.dataset.edit){openPost(state.posts.find(p=>p.id===t.dataset.edit));return}
  if(t.dataset.next){let p=state.posts.find(x=>x.id===t.dataset.next),i=ST.findIndex(x=>x[0]===p.status),nx=ST[Math.min(i+1,ST.length-1)][0];
   if((nx==='agendado'&&!p.date)||(nx!=='ideia'&&!p.channels.length)){openPost(p);editing.status=nx;$('f_status').value=nx;$('err').textContent=!p.channels.length?'Marque as redes antes de avançar.':'Escolha a data do agendamento.';return}
@@ -184,8 +214,8 @@ $('content').addEventListener('click',async ev=>{let t=ev.target.closest('button
  if(t.dataset.keep){keepIdeas([gen.list[+t.dataset.keep]]);return}
  if(t.id==='g_go'){generate();return}if(t.id==='g_all'){keepIdeas(gen.list.slice());return}
  if(t.dataset.delgoal){let f=t.dataset.delgoal;if(!confirm('Apagar esta mudança de meta?'))return;try{await modify(s=>{s.goalHistory=hist(s).filter(e=>e.from!==f);s.goals=goalsAt(s,today())})}catch{}return}
- if('fs' in t.dataset){fStatus=t.dataset.fs;render();return}if('fc' in t.dataset){fChan=t.dataset.fc;render();return}
- ({prevw:()=>{week=addDays(week,-7);render()},nextw:()=>{week=addDays(week,7);render()},prevm:()=>{month=shiftMonth(month,-1);render()},nextm:()=>{month=shiftMonth(month,1);render()},todaym:()=>{month=monthOf(today());render()},logout,
+ if('fs' in t.dataset){if(t.dataset.fs==='publicado'){tab='done';fStatus='';render();scrollTo(0,0);return}fStatus=t.dataset.fs;render();return}if('fc' in t.dataset){fChan=t.dataset.fc;render();return}
+ ({prevw:()=>{week=addDays(week,-7);render()},nextw:()=>{week=addDays(week,7);render()},dprev:()=>{if(dMode==='ano')dYear=String(+dYear-1);else dMonth=shiftMonth(dMonth,-1);dShown=36;render()},dnext:()=>{if(dMode==='ano')dYear=String(+dYear+1);else dMonth=shiftMonth(dMonth,1);dShown=36;render()},dmore:()=>{dShown+=36;render()},prevm:()=>{month=shiftMonth(month,-1);render()},nextm:()=>{month=shiftMonth(month,1);render()},todaym:()=>{month=monthOf(today());render()},logout,
   drivetest:async()=>{let el=$('drivestate');el.textContent='Testando…';try{drive.token=null;await driveToken();let f=await ensureFolder();el.innerHTML='✓ Conectado'+(drive.email?' como '+esc(drive.email):'')+'. Pasta Pauta pronta.';render()}catch(x){el.textContent='⚠ '+x.message}},
   export:()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(state,null,1)],{type:'application/json'}));a.download='pauta-backup-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}})[t.id]?.()});
 $('content').addEventListener('submit',async ev=>{ev.preventDefault();
